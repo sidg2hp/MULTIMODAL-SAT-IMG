@@ -1,165 +1,166 @@
-# Multimodal Property Valuation (Satellite Imagery + Tabular Data)
+# Satellite Imagery-Based Property Valuation
+
+A multimodal deep learning system that predicts property prices by combining tabular data with satellite imagery.
 
 ## Overview
 
-End-to-end **multimodal regression system** for property price prediction that fuses **structured housing attributes** with **satellite imagery**.
-The model captures both **economic fundamentals** and **visual neighborhood context**, improving valuation accuracy over tabular-only baselines.
+This project implements a **Multimodal Regression Pipeline** that predicts property market value using:
+- **Tabular Data**: Property features (bedrooms, bathrooms, sqft, grade, etc.)
+- **Satellite Imagery**: Visual environmental context captured via Google Maps API
 
----
+The system uses a **stacking ensemble** approach:
+1. **XGBoost**: Processes tabular features
+2. **ResNet18**: Extracts visual features from satellite images
+3. **Meta-Learner**: Combines both predictions for final output
 
-## Problem
+## Project Structure
 
-Traditional real-estate pricing models rely on tabular data (area, rooms, income, location) and ignore visual signals such as:
+```
+satval/
+├── data_fetcher.py          # Satellite image download script
+├── preprocessing.ipynb      # Data cleaning and EDA
+├── model_training.ipynb     # Multimodal model training
+├── code_with_output.ipynb   # Complete notebook containing code with outputs
+├── README.md                # This file
+│
+|
+|(Below directories will be added once you run the code_with_output.ipynb file)
+├── data/
+│   ├── raw/                 # Original Excel files
+│   ├── processed/           # Processed CSV files
+│   └── images/              # Downloaded satellite images
+│       ├── train/
+│       └── test/
+│
+└── models/                  # Saved models and visualizations
+    ├── cnn_model.pth
+    ├── xgb_model.pkl
+    ├── meta_learner.pkl
+    └── gradcam_samples.png
+```
+## Setup Guide (Kaggle) - Option- A
 
-* Urban density
-* Infrastructure layout
-* Environmental context
+Directly go to below link and run the notebook. I have already downloaded the images which exists in /kaggle/working directory, so it will take less time to run. Make sure the accelerator is selected to GPU T4 X2.
 
-This project evaluates whether **CNN-extracted visual embeddings** from satellite images improve price prediction when combined with structured features.
+Notebook - https://www.kaggle.com/code/mohitagarwal24/cdc-satellite-imagery-based-property-valuation
 
----
+If you wish not to download images then I have made data uploaded to kaggle as well which can be accessed below for direct use, but these must be copied to /kaggle/working directory and should look like as follows:
+<img width="279" height="328" alt="image" src="https://github.com/user-attachments/assets/b4450a84-b319-40be-9ed6-bdeea53a888c" />
 
-## Data
+Dataset - https://www.kaggle.com/datasets/mohitagarwal24/cdc-satellite-image-based-property-valuation-data
 
-**Inputs**
+## Setup Guide (Kaggle) - Option- B
 
-* Tabular features: numerical + categorical housing attributes
-* Images: satellite image per property (lat–long mapped)
+### 1. Create Kaggle Notebook
+- Go to [kaggle.com/code](https://www.kaggle.com/code)
+- Create new notebook with **GPU T4 x2**
 
-**Target**
+### 2. Upload Data
+- Download [train.xlsx](https://1drv.ms/x/c/8cf6803adf7941c3/IQBue1q4w4TETL_7xWMGhcD_AejALtdsXTBejVUjRA9qeM8?e=kWdglC) and [test.xlsx](https://1drv.ms/x/c/8cf6803adf7941c3/IQAwCVfSggmjQ4DJH51zJK-tARwRQWE9fl0bPlwo1mRF2PQ?e=h3frFB)
+- Upload to Kaggle or add as dataset
 
-* Property price (log-transformed)
+### 3. Initial Setup
+```python
+import os
+from pathlib import Path
 
-**Quality Controls**
+# Create directories
+for d in ['data/raw', 'data/processed', 'data/images/train', 'data/images/test', 'models']:
+    Path(d).mkdir(parents=True, exist_ok=True)
 
-* Strict ID alignment across modalities
-* Explicit filtering of missing images
-* Leakage-safe preprocessing using train-only fitting
+# Copy data (after uploading to Kaggle)
+!cp /kaggle/input/*/*.xlsx data/raw/
 
----
+# Set your API key
+os.environ['GOOGLE_MAPS_API_KEY'] = 'YOUR_GOOGLE_MAPS_API_KEY'
+os.environ['GOOGLE_MAPS_SIGNING_SECRET'] = 'YOUR_SIGNING_SECRET'
+```
 
-## Exploratory Data Analysis
+### 4. Run Notebooks
+1. Run `preprocessing.ipynb` - Data cleaning & EDA
+2. Run `model_training.ipynb` - Train models & generate predictions
 
-* Strong **right skew** in price distribution → log transformation applied
-* Clear **geospatial clustering** of prices
-* Tabular features alone insufficient to capture neighborhood quality
+## Architecture
 
----
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Input Data                              │
+├─────────────────────────────┬───────────────────────────────┤
+│     Satellite Image         │       Tabular Features         │
+│       (224×224)             │       (31 features)            │
+└──────────────┬──────────────┴───────────────┬───────────────┘
+               │                               │
+               ▼                               ▼
+        ┌──────────────┐              ┌──────────────┐
+        │   ResNet18   │              │   XGBoost    │
+        │    (CNN)     │              │  (GBM 200)   │
+        └──────┬───────┘              └──────┬───────┘
+               │                               │
+               │ Predictions                   │ Predictions
+               │                               │
+               └───────────┬───────────────────┘
+                           │
+                           ▼
+                  ┌────────────────┐
+                  │  Meta-Learner  │
+                  │    (Ridge)     │
+                  └────────┬───────┘
+                           │
+                           ▼
+                    Price Prediction
+```
 
-## Feature Engineering
+## Results
 
-**Tabular**
+| Model | Val RMSE | Val R² |
+|-------|----------|--------|
+| XGBoost (Tabular) | ~0.166 | ~0.897 |
+| ResNet18 (Image) | ~0.351 | ~0.552 |
+| **Stacking (Fusion)** | **~0.159** | **~0.910** |
 
-* Numerical: `StandardScaler`
-* Categorical: `OneHotEncoder`
-* Combined via `ColumnTransformer` for reproducibility
 
-**Images**
+## Model Explainability
 
-* ImageNet normalization
-* Resizing + tensor conversion
-* Lazy loading for memory efficiency
+Grad-CAM is used to visualize which image regions influence predictions:
+- Green areas (vegetation) → Higher value
+- Water proximity → Higher value
+- Urban density patterns → Variable impact
 
----
+## Dataset Features
 
-## Model Architecture
+**Original Features (18)**
+- Property: bedrooms, bathrooms, sqft_living, floors
+- Quality: grade (1-13), condition (1-5), view (0-4)
+- Location: lat, long, waterfront
+- Temporal: yr_built, yr_renovated
 
-**Image Encoder**
+**Engineered Features (13)**
+- house_age, years_since_renovation
+- total_rooms, bath_bed_ratio
+- living_lot_ratio, quality_score
+- is_luxury, has_basement, and more
 
-* ResNet18 (ImageNet pretrained)
-* Classification head removed → dense embeddings
+## API Setup
 
-**Fusion**
+### Google Maps Static API
+1. Go to [Google Cloud Console](https://console.cloud.google.com/)
+2. Create project → Enable "Maps Static API"
+3. Create API key → Enable billing
 
-* Concatenation of image embeddings + tabular features
-* Fully connected regression head
 
-**Rationale**
+## Dependencies
 
-* Early fusion enables joint representation learning while keeping architecture interpretable and debuggable
-
----
-
-## Training
-
-* Loss: MSE (on log-price)
-* Optimizer: Adam
-* Batch size: 32
-* Device-aware training (CPU/GPU)
-* Modular PyTorch pipeline (dataset, model, training loop)
-
----
-
-## Evaluation & Inference
-
-* Inference under `torch.no_grad()`
-* Predictions transformed back to original price scale
-* Outputs exported as CSV for downstream use
-
-**Outcome**
-
-* Multimodal model shows consistent improvement over tabular-only baseline
-* Visual features particularly impactful in dense urban regions
-
----
-
-## Results and Evaluation
-
-### Model Performance
-
-| Model                   | Val RMSE | Val R²  | Notes                                                               |
-| ----------------------- | -------- | ------  | ------------------------------------------------------------------- |
-| **Tabular (GBR)**       | 0.1703   | 0.8964  | Strong performance using structural and economic features only      |
-| **Image-Only (ResNet)** | ~0.348   | ~0.567  | Captures visual/environmental context but lacks economic signals    |
-| **Fusion (Optimized)**  | ~0.240   | ~0.822  | Substantial improvement over image-only; tabular model remains best |
-
-### Key Findings
-
-* **Modality Contribution:**
-  Tabular features provide the strongest predictive signal, achieving the highest standalone performance (R² = 0.8964).
-
-* **Fusion vs. Image-Only:**
-  The fusion model improves R² by approximately **+0.25** over the image-only baseline (0.822 vs. 0.567), demonstrating that structured features are essential for accurate predictions and that multimodal learning significantly enhances visual-only models.
-
-* **Fusion vs. Tabular:**
-  Despite incorporating visual features, the fusion model underperforms the tabular-only model by approximately **−0.07 R²**, suggesting that visual information adds limited incremental value beyond strong structured inputs in the current architecture.
-
-* **Overfitting Control:**
-  Data augmentation, dropout, and learning-rate scheduling were applied to stabilize training and reduce overfitting risk in image and fusion models.
-
----
-
-## Engineering Highlights
-
-* Custom multimodal `Dataset` with lazy image loading
-* Leakage-safe preprocessing pipeline
-* Clean separation of preprocessing, modeling, and inference
-* Designed for scalability and experimentation
-
----
-
-## Limitations
-
-* Static satellite imagery (no temporal modeling)
-* Potential spatial bias
-* Image capture date may not align with sale date
-
----
-
-## Future Improvements
-
-* Attention-based or transformer fusion
-* Temporal satellite imagery
-* Explainability (Grad-CAM)
-* Region-aware geospatial embeddings
-
----
-
-## Tech Stack
-
-* Python, PyTorch, torchvision
-* scikit-learn
-* pandas, numpy
-
-* matplotlib
+```
+torch>=2.0.0
+torchvision>=0.15.0
+pandas>=2.0.0
+numpy>=1.24.0
+scikit-learn>=1.3.0
+matplotlib>=3.7.0
+seaborn>=0.12.0
+pillow>=10.0.0
+opencv-python>=4.8.0
+tqdm>=4.65.0
+openpyxl>=3.1.0
+```
 
